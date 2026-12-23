@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert';import{spawn}from'node:child_process';
-import { score, points, ended } from '../game.js';
+import { score, points, ended, bowl } from '../game.js';
 test('extras add runs but not balls',()=>assert.deepEqual(score([{runs:1,legal:false},{runs:4,legal:true}]),{runs:5,wickets:0,legal:1,overs:'0.1',runRate:30}));
 test('prediction points',()=>{assert.equal(points('0-5','0-5'),10);assert.equal(points('0-5','6-10'),3);assert.equal(points('0-5','11+'),0)});
 test('contract: health, signup, admin-only simulate',async t=>{
@@ -53,4 +53,33 @@ test('chase ends when target is exceeded', () => {
   ];
 
   assert.equal(ended(balls, 10), true);
+});
+
+test('odd runs rotate strike', () => {
+  const ball = bowl([], 1, () => 0.5);
+
+  assert.equal(ball.runs, 1);
+  assert.deepEqual(ball.next, [1, 0, 2]);
+});
+
+test('wicket brings in the next batter', () => {
+  const ball = bowl([], 1, () => 0.99);
+
+  assert.equal(ball.wicket, true);
+  assert.deepEqual(ball.next, [2, 1, 3]);
+});
+
+test('strike rotates after a completed over', () => {
+  const balls = Array.from({ length: 5 }, () => ({
+    runs: 0,
+    legal: true,
+    wicket: false
+  }));
+
+  const values = [0.5, 0];
+
+  const ball = bowl(balls, 1, () => values.shift() ?? 0);
+
+  assert.equal(ball.ball, 6);
+  assert.deepEqual(ball.next, [1, 0, 2]);
 });
