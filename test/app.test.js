@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert';import{spawn}from'node:child_process';
-import{score,points}from'../game.js';
+import { score, points, ended } from '../game.js';
 test('extras add runs but not balls',()=>assert.deepEqual(score([{runs:1,legal:false},{runs:4,legal:true}]),{runs:5,wickets:0,legal:1,overs:'0.1',runRate:30}));
 test('prediction points',()=>{assert.equal(points('0-5','0-5'),10);assert.equal(points('0-5','6-10'),3);assert.equal(points('0-5','11+'),0)});
 test('contract: health, signup, admin-only simulate',async t=>{
@@ -8,3 +8,49 @@ test('contract: health, signup, admin-only simulate',async t=>{
  assert.equal((await(await fetch(u+'health')).json()).status,'ok');
  const{token}=await(await fetch(u+'auth/signup',{method:'POST',body:JSON.stringify({email:'a@b.co',password:'secret1',name:'A'})})).json();
  const r=await fetch(u+'matches/demo/simulate',{method:'POST',headers:{authorization:'Bearer '+token}});assert.equal(r.status,403)});
+test('six legal deliveries complete one over', () => {
+  const balls = Array.from({ length: 6 }, () => ({
+    runs: 1,
+    legal: true,
+    wicket: false
+  }));
+
+  assert.equal(score(balls).overs, '1.0');
+});
+
+test('wickets are counted correctly', () => {
+  const balls = [
+    { runs: 1, legal: true, wicket: true },
+    { runs: 4, legal: true, wicket: false }
+  ];
+
+  assert.equal(score(balls).wickets, 1);
+});
+
+test('innings ends after 20 overs', () => {
+  const balls = Array.from({ length: 120 }, () => ({
+    runs: 1,
+    legal: true,
+    wicket: false
+  }));
+
+  assert.equal(ended(balls, null), true);
+});
+
+test('innings ends after 10 wickets', () => {
+  const balls = Array.from({ length: 10 }, () => ({
+    runs: 0,
+    legal: true,
+    wicket: true
+  }));
+
+  assert.equal(ended(balls, null), true);
+});
+
+test('chase ends when target is exceeded', () => {
+  const balls = [
+    { runs: 11, legal: true, wicket: false }
+  ];
+
+  assert.equal(ended(balls, 10), true);
+});
