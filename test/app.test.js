@@ -83,3 +83,62 @@ test('strike rotates after a completed over', () => {
   assert.equal(ball.ball, 6);
   assert.deepEqual(ball.next, [1, 0, 2]);
 });
+test('prediction API accepts valid predictions and rejects duplicates', async t => {
+  const s = spawn('node', ['server.js'], {
+    env: {
+      ...process.env,
+      PORT: '4000',
+      DB_PATH: ':memory:',
+      BALL_MS: '60000',
+      LLM_KEY: ''
+    }
+  });
+
+  t.after(() => s.kill());
+
+  const base = 'http://localhost:4000/api/';
+
+  let ready = false;
+
+  for (let i = 0; i < 30; i++) {
+    try {
+      const r = await fetch(base + 'health');
+      if (r.ok) {
+        ready = true;
+        break;
+      }
+    } catch {}
+
+    await new Promise(r => setTimeout(r, 200));
+  }
+
+  assert.equal(ready, true, 'Server should start');
+
+  const signup = await fetch(base + 'auth/signup', {
+    method: 'POST',
+    body: JSON.stringify({
+      email: 'prediction@test.com',
+      password: 'secret123',
+      name: 'Prediction Tester'
+    })
+  });
+
+  const { token } = await signup.json();
+  assert.equal(signup.status, 200);
+
+  const submit = () => fetch(base + 'matches/demo/predictions', {
+    method: 'POST',
+    headers: { authorization: 'Bearer ' + token },
+    body: JSON.stringify({
+      innings: 1,
+      over: 1,
+      bucket: '0-5'
+    })
+  });
+
+  const first = await submit();
+  assert.equal(first.status, 200);
+
+  const duplicate = await submit();
+  assert.equal(duplicate.status, 409);
+});

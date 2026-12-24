@@ -71,12 +71,31 @@ async function api(req,url,body){
  if(act==='simulate'){if(u.role!=='admin')err(403,'Admins only');tick();return view(state())}
  if(act==='predictions'){
   const{innings,over,bucket}=body,s=state();
-  if(![1,2].includes(innings)||!Number.isInteger(over)||over<1||over>20||!['0-5','6-10','11+'].includes(bucket))err(400,'Invalid prediction');
+
+  if(![1,2].includes(innings)||!Number.isInteger(over)||over<1||over>20||!['0-5','6-10','11+'].includes(bucket))
+    err(400,'Invalid prediction');
+
   const ok=s.ended?innings===s.innings%2+1:innings===s.innings&&over>s.over;
+
   if(!ok)err(409,'That over is locked');
+
   const game=s.game+(s.ended&&s.innings===2?1:0);
-  try{run('INSERT INTO preds VALUES(?,?,?,?,?,NULL)',u.id,game,innings,over,bucket)}catch{err(409,'You already predicted that over')}
-  return{ok:true,innings,over,bucket}}
+
+  try {
+    run(
+      'INSERT INTO preds VALUES(?,?,?,?,?,NULL)',
+      u.id, game, innings, over, bucket
+    );
+  } catch (e) {
+    if (e.message?.includes('UNIQUE constraint failed')) {
+      err(409, 'You already predicted that over');
+    }
+
+    throw e;
+  }
+
+  return{ok:true,innings,over,bucket};
+}
  const text=String((act==='chat'?body.text:body.question)??'').trim();
  if(!text||text.length>300)err(400,'Write 1 to 300 characters');
  const key=act+u.id,recent=(limits.get(key)||[]).filter(t=>t>Date.now()-10000);
