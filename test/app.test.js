@@ -142,3 +142,211 @@ test('prediction API accepts valid predictions and rejects duplicates', async t 
   const duplicate = await submit();
   assert.equal(duplicate.status, 409);
 });
+test('prediction API locks started overs and allows upcoming overs', async t => {
+  const s = spawn('node', ['server.js'], {
+    env: {
+      ...process.env,
+      PORT: '4001',
+      DB_PATH: ':memory:',
+      BALL_MS: '60000',
+      LLM_KEY: '',
+      ADMIN_EMAIL: 'admin@test.com',
+      ADMIN_PASSWORD: 'admin123'
+    }
+  });
+
+  t.after(() => s.kill());
+
+  const base = 'http://localhost:4001/api/';
+
+  let ready = false;
+
+  for (let i = 0; i < 30; i++) {
+    try {
+      const r = await fetch(base + 'health');
+      if (r.ok) {
+        ready = true;
+        break;
+      }
+    } catch {}
+
+    await new Promise(r => setTimeout(r, 200));
+  }
+
+  assert.equal(ready, true, 'Server should start');
+
+  const login = await fetch(base + 'auth/login', {
+    method: 'POST',
+    body: JSON.stringify({
+      email: 'admin@test.com',
+      password: 'admin123'
+    })
+  });
+
+  const { token: adminToken } = await login.json();
+  assert.equal(login.status, 200);
+
+  const simulation = await fetch(base + 'matches/demo/simulate', {
+    method: 'POST',
+    headers: { authorization: 'Bearer ' + adminToken }
+  });
+
+  assert.equal(simulation.status, 200);
+
+  const signup = await fetch(base + 'auth/signup', {
+    method: 'POST',
+    body: JSON.stringify({
+      email: 'locking@test.com',
+      password: 'secret123',
+      name: 'Locking Tester'
+    })
+  });
+
+  const { token } = await signup.json();
+  assert.equal(signup.status, 200);
+
+  const predict = (over) => fetch(base + 'matches/demo/predictions', {
+    method: 'POST',
+    headers: { authorization: 'Bearer ' + token },
+    body: JSON.stringify({
+      innings: 1,
+      over,
+      bucket: '0-5'
+    })
+  });
+
+  const locked = await predict(1);
+  assert.equal(locked.status, 409);
+
+  const upcoming = await predict(2);
+  assert.equal(upcoming.status, 200);
+});
+test('prediction scoring awards points after an over completes', async t => {
+  const s = spawn('node', ['server.js'], {
+    env: {
+      ...process.env,
+      PORT: '4002',
+      DB_PATH: ':memory:',
+      BALL_MS: '60000',
+      LLM_KEY: '',
+      ADMIN_EMAIL: 'scoreadmin@test.com',
+      ADMIN_PASSWORD: 'admin123'
+    }
+  });
+
+  t.after(() => s.kill());
+
+  const base = 'http://localhost:4002/api/';
+  let ready = false;
+
+  for (let i = 0; i < 30; i++) {
+    try {
+      if ((await fetch(base + 'health')).ok) {
+        ready = true;
+        break;
+      }
+    } catch {}
+
+    await new Promise(r => setTimeout(r, 200));
+  }
+
+  assert.equal(ready, true);
+
+  const login = await fetch(base + 'auth/login', {
+    method: 'POST',
+    body: JSON.stringify({
+      email: 'scoreadmin@test.com',
+      password: 'admin123'
+    })
+  });
+
+  const { token: adminToken } = await login.json();
+  assert.equal(login.status, 200);
+
+  const buckets = ['0-5', '6-10', '11+'];
+  const users = [];
+
+  for (let i = 0; i < buckets.length; i++) {
+    const signup = await fetch(base + 'auth/signup', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: `score${i}@test.com`,
+        password: 'secret123',
+        name: `Score Tester ${i}`
+      })
+    });
+
+    const { token } = await signup.json();
+    assert.equal(signup.status, 200);
+
+    users.push(`Score Tester ${i}`);
+
+    const prediction = await fetch(
+      base + 'matches/demo/predictions',
+      {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + token },
+        body: JSON.stringify({
+          innings: 1,
+          over: 1,
+          bucket: buckets[i]
+        })
+      }
+    );
+
+    assert.equal(prediction.status, 200);
+  }
+
+  let completed = false;
+  let balls = [];
+
+  for (let i = 0; i < 30; i++) {
+    const simulation = await fetch(
+      base + 'matches/demo/simulate',
+      {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + adminToken }
+      }
+    );
+
+    assert.equal(simulation.status, 200);
+
+    const response = await fetch(base + 'matches/demo/balls');
+    const data = await response.json();
+
+    balls = data.balls.filter(
+      b => b.game === 1 && b.innings === 1 && b.over === 1
+    );
+
+    const legal = balls.filter(b => b.legal).length;
+    const wickets = balls.filter(b => b.wicket).length;
+
+    if (legal >= 6 || wickets >= 10) {
+      completed = true;
+      break;
+    }
+  }
+
+  assert.equal(completed, true, 'First over should complete');
+
+  const total = balls.reduce((sum, b) => sum + b.runs, 0);
+
+  const actual = total <= 5 ? '0-5'
+    : total <= 10 ? '6-10'
+    : '11+';
+
+  const expected = buckets.map(bucket =>
+    bucket === actual ? 10
+      : Math.abs(buckets.indexOf(bucket) - buckets.indexOf(actual)) === 1
+        ? 3 : 0
+  );
+
+  const leaderboard = await fetch(base + 'matches/demo/leaderboard');
+  const { leaderboard: rows } = await leaderboard.json();
+
+  for (let i = 0; i < users.length; i++) {
+    const user = rows.find(row => row.name === users[i]);
+    assert.ok(user, `Missing leaderboard entry for ${users[i]}`);
+    assert.equal(user.points, expected[i]);
+  }
+});
