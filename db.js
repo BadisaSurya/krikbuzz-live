@@ -7,3 +7,13 @@ CREATE TABLE IF NOT EXISTS preds(user INT,game INT,innings INT,over INT,bucket T
 CREATE TABLE IF NOT EXISTS chat(id INTEGER PRIMARY KEY,user INT,name TEXT,text TEXT,at INT);`);
 export const q=(s,...a)=>db.prepare(s).all(...a);
 export const run=(s,...a)=>db.prepare(s).run(...a);
+db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_balls_game_innings_seq
+  ON balls(game, innings, seq);
+
+  CREATE INDEX IF NOT EXISTS idx_preds_game_innings_over_points
+  ON preds(game, innings, over, points);
+
+  CREATE INDEX IF NOT EXISTS idx_preds_user_points
+  ON preds(user, points);
+`);
