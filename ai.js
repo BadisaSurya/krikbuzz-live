@@ -1,16 +1,73 @@
-export async function llm(system,user){
- const{ANTHROPIC_API_KEY,LLM_URL,LLM_KEY,LLM_MODEL}=process.env,signal=AbortSignal.timeout(6000);
- try{
-  if(ANTHROPIC_API_KEY){ // Claude via the Anthropic Messages API
-   const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',signal,
-    headers:{'x-api-key':ANTHROPIC_API_KEY,'anthropic-version':'2023-06-01','content-type':'application/json'},
-    body:JSON.stringify({model:LLM_MODEL||'claude-haiku-5-5',max_tokens:200,temperature:.3,system,messages:[{role:'user',content:user}]})});
-   return r.ok?(await r.json()).content.find(c=>c.type==='text')?.text.trim()||null:null}
-  if(!LLM_KEY)return null; // otherwise any OpenAI-compatible endpoint
-  const r=await fetch(LLM_URL||'https://api.groq.com/openai/v1/chat/completions',{method:'POST',signal,
-   headers:{authorization:`Bearer ${LLM_KEY}`,'content-type':'application/json'},
-   body:JSON.stringify({model:LLM_MODEL,temperature:.3,messages:[{role:'system',content:system},{role:'user',content:user}]})});
-  return r.ok?(await r.json()).choices[0].message.content.trim():null}catch{return null}}
+
+export async function llm(system, user) {
+  const { ANTHROPIC_API_KEY, LLM_URL, LLM_KEY, LLM_MODEL } = process.env;
+  const signal = AbortSignal.timeout(15000);
+
+  try {
+    if (ANTHROPIC_API_KEY) {
+      const r = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        signal,
+        headers: {
+          'x-api-key': ANTHROPIC_API_KEY,
+          'anthropic-version': '2023-06-01',
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          model: LLM_MODEL || 'claude-haiku-5-5',
+          max_tokens: 400,
+          temperature: 0.3,
+          system,
+          messages: [{ role: 'user', content: user }]
+        })
+      });
+
+      if (!r.ok) {
+        console.error('AI provider error:', r.status, await r.text());
+        return null;
+      }
+
+      return (await r.json()).content.find(c => c.type === 'text')?.text.trim() || null;
+    }
+
+    if (!LLM_KEY) {
+      console.error('AI configuration error: LLM_KEY is missing');
+      return null;
+    }
+
+    const r = await fetch(
+      LLM_URL || 'https://api.groq.com/openai/v1/chat/completions',
+      {
+        method: 'POST',
+        signal,
+        headers: {
+          authorization: `Bearer ${LLM_KEY}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          model: LLM_MODEL,
+          temperature: 0.3,
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: user }
+          ]
+        })
+      }
+    );
+
+    if (!r.ok) {
+      console.error('AI provider error:', r.status, await r.text());
+      return null;
+    }
+
+    return (await r.json()).choices?.[0]?.message?.content?.trim() || null;
+
+  } catch (error) {
+    console.error('AI request failed:', error.name, error.message);
+    return null;
+  }
+}
+
 export const template=b=>b.wicket?`Out! ${b.bowler} removes ${b.batter}.`:b.extra?`${b.extra==='wide'?'Wide':'No ball'} from ${b.bowler}.`:
  b.runs>=4?`${b.batter} hits ${b.bowler} for ${b.runs}!`:`${b.bowler} to ${b.batter}, ${b.runs||'no'} run${b.runs===1?'':'s'}.`;
 export async function abusive(text){
