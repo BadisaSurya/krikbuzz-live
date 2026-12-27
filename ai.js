@@ -40,6 +40,14 @@ export async function llm(system, user) {
     }
 
     const data = await r.json();
+
+    console.log('Cloudflare response structure:', JSON.stringify({
+      keys: Object.keys(data || {}),
+      resultKeys: Object.keys(data?.result || {}),
+      choicesCount: data?.choices?.length,
+      resultResponse: typeof data?.result?.response
+    }));
+
     const answer = data.choices?.[0]?.message?.content?.trim();
 
     if (answer) {
