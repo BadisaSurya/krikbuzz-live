@@ -23,7 +23,7 @@ export async function llm(system, user) {
         'content-type': 'application/json'
       },
       body: JSON.stringify({
-        model: '@cf/meta/llama-3.2-3b-instruct',
+        model: '@cf/qwen/qwen3.8-27b',
         messages: [
           { role: 'system', content: system },
           { role: 'user', content: user }
