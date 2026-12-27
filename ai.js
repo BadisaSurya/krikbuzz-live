@@ -1,13 +1,19 @@
 
 export async function llm(system, user) {
-  const { ANTHROPIC_API_KEY, LLM_URL, LLM_KEY, LLM_MODEL } = process.env;
-  const signal = AbortSignal.timeout(15000);
+  const {
+    ANTHROPIC_API_KEY,
+    LLM_URL,
+    LLM_KEY,
+    LLM_MODEL,
+    GEMINI_API_KEY
+  } = process.env;
 
-  try {
-    if (ANTHROPIC_API_KEY) {
+  // Try Anthropic first if configured.
+  if (ANTHROPIC_API_KEY) {
+    try {
       const r = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
-        signal,
+        signal: AbortSignal.timeout(15000),
         headers: {
           'x-api-key': ANTHROPIC_API_KEY,
           'anthropic-version': '2023-06-01',
@@ -22,50 +28,105 @@ export async function llm(system, user) {
         })
       });
 
+      if (r.ok) {
+        const data = await r.json();
+        const answer = data.content?.find(c => c.type === 'text')?.text?.trim();
+        if (answer) return answer;
+      }
+      console.error('Anthropic unavailable:', r.status);
+    } catch (error) {
+      console.error('Anthropic request failed:', error.message);
+    }
+  }
+
+  // Primary provider: Groq.
+  if (LLM_KEY) {
+    try {
+      const r = await fetch(
+        LLM_URL || 'https://api.groq.com/openai/v1/chat/completions',
+        {
+          method: 'POST',
+          signal: AbortSignal.timeout(15000),
+          headers: {
+            authorization: `Bearer ${LLM_KEY}`,
+            'content-type': 'application/json'
+          },
+          body: JSON.stringify({
+            model: LLM_MODEL || 'openai/gpt-oss-120b',
+            temperature: 0.3,
+            messages: [
+              { role: 'system', content: system },
+              { role: 'user', content: user }
+            ]
+          })
+        }
+      );
+
+      if (r.ok) {
+        const data = await r.json();
+        const answer = data.choices?.[0]?.message?.content?.trim();
+        if (answer) return answer;
+      }
+
+      console.error('Groq unavailable:', r.status);
+    } catch (error) {
+      console.error('Groq request failed:', error.message);
+    }
+  }
+
+  // Backup provider: Google Gemini.
+  if (GEMINI_API_KEY) {
+    try {
+      const r = await fetch(
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent',
+        {
+          method: 'POST',
+          signal: AbortSignal.timeout(20000),
+          headers: {
+            'x-goog-api-key': GEMINI_API_KEY,
+            'content-type': 'application/json'
+          },
+          body: JSON.stringify({
+            systemInstruction: {
+              parts: [{ text: system }]
+            },
+            contents: [{
+              role: 'user',
+              parts: [{ text: user }]
+            }],
+            generationConfig: {
+              temperature: 0.3,
+              maxOutputTokens: 150
+            }
+          })
+        }
+      );
+
       if (!r.ok) {
-        console.error('AI provider error:', r.status, await r.text());
+        console.error('Gemini unavailable:', r.status);
         return null;
       }
 
-      return (await r.json()).content.find(c => c.type === 'text')?.text.trim() || null;
-    }
+      const data = await r.json();
+      const answer = data.candidates?.[0]?.content?.parts
+        ?.map(p => p.text || '')
+        .join('')
+        .trim();
 
-    if (!LLM_KEY) {
-      console.error('AI configuration error: LLM_KEY is missing');
-      return null;
-    }
-
-    const r = await fetch(
-      LLM_URL || 'https://api.groq.com/openai/v1/chat/completions',
-      {
-        method: 'POST',
-        signal,
-        headers: {
-          authorization: `Bearer ${LLM_KEY}`,
-          'content-type': 'application/json'
-        },
-        body: JSON.stringify({
-          model: LLM_MODEL,
-          temperature: 0.3,
-          messages: [
-            { role: 'system', content: system },
-            { role: 'user', content: user }
-          ]
-        })
+      if (answer) {
+        console.log('AI fallback: Gemini generated the response.');
+        return answer;
       }
-    );
 
-    if (!r.ok) {
-      console.error('AI provider error:', r.status, await r.text());
-      return null;
+      console.error('Gemini returned an empty response.');
+    } catch (error) {
+      console.error('Gemini request failed:', error.message);
     }
-
-    return (await r.json()).choices?.[0]?.message?.content?.trim() || null;
-
-  } catch (error) {
-    console.error('AI request failed:', error.name, error.message);
-    return null;
+  } else {
+    console.error('Gemini fallback unavailable: GEMINI_API_KEY is missing');
   }
+
+  return null;
 }
 
 export const template=b=>b.wicket?`Out! ${b.bowler} removes ${b.batter}.`:b.extra?`${b.extra==='wide'?'Wide':'No ball'} from ${b.bowler}.`:
