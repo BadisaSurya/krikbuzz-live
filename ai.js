@@ -41,11 +41,11 @@ export async function llm(system, user) {
 
     const data = await r.json();
 
-    console.log('Cloudflare response structure:', JSON.stringify({
-      keys: Object.keys(data || {}),
-      resultKeys: Object.keys(data?.result || {}),
-      choicesCount: data?.choices?.length,
-      resultResponse: typeof data?.result?.response
+    console.log('Cloudflare choice details:', JSON.stringify({
+      finishReason: data.choices?.[0]?.finish_reason,
+      messageKeys: Object.keys(data.choices?.[0]?.message || {}),
+      content: data.choices?.[0]?.message?.content,
+      reasoningContent: data.choices?.[0]?.message?.reasoning_content
     }));
 
     const answer = data.choices?.[0]?.message?.content?.trim();
